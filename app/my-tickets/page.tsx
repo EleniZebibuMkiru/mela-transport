@@ -1,9 +1,10 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { desc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { bookings, routes, schedules } from "@/db/schema";
 
-export default async function MyTicketsPage({
+async function TicketResults({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string }>;
@@ -37,19 +38,7 @@ export default async function MyTicketsPage({
     : [];
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <div className="mb-6">
-        <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-          Passenger Self-Service
-        </span>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">
-          Find Your QR Boarding Pass
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Enter your phone number (e.g. 0911223344) or booking code (e.g. MELA-8X4K2P).
-        </p>
-      </div>
-
+    <>
       <form
         method="GET"
         className="mb-8 flex gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
@@ -110,6 +99,38 @@ export default async function MyTicketsPage({
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+export default function MyTicketsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <div className="mb-6">
+        <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+          Passenger Self-Service
+        </span>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">
+          Find Your QR Boarding Pass
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Enter your phone number (e.g. 0911223344) or booking code (e.g. MELA-8X4K2P).
+        </p>
+      </div>
+
+      <Suspense
+        fallback={
+          <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+            Loading ticket lookup...
+          </div>
+        }
+      >
+        <TicketResults searchParams={searchParams} />
+      </Suspense>
     </main>
   );
 }
