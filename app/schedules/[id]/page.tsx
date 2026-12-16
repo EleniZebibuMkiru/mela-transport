@@ -74,8 +74,8 @@ export default async function ScheduleDetailPage({
       <SeatPicker
         scheduleId={schedule.scheduleId}
         totalSeats={schedule.totalSeats}
-        pricePerSeat={schedule.basePriceEtb}
-        takenSeats={taken.map((t) => t.seatNumber)}
+        pricePerSeatEtb={schedule.basePriceEtb}
+        occupiedSeats={taken.map((t) => t.seatNumber)}
       />
     </main>
   );

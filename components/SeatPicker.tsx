@@ -3,225 +3,267 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-interface SeatPickerProps {
-  scheduleId: number;
-  totalSeats: number;
-  pricePerSeat: number;
-  takenSeats: number[];
-}
+type PaymentOption = {
+  id: "TELEBIRR" | "CHAPA" | "CBE" | "OTHER_BANK";
+  label: string;
+  hint: string;
+};
+
+const PAYMENT_OPTIONS: PaymentOption[] = [
+  {
+    id: "TELEBIRR",
+    label: "Telebirr",
+    hint: "Pay via Telebirr mini-app / USSD and enter transaction ID",
+  },
+  {
+    id: "CHAPA",
+    label: "Chapa",
+    hint: "Pay via Chapa checkout and enter reference code",
+  },
+  {
+    id: "CBE",
+    label: "Commercial Bank of Ethiopia (CBE)",
+    hint: "CBE Birr / Mobile Banking transfer reference",
+  },
+  {
+    id: "OTHER_BANK",
+    label: "Other Bank System",
+    hint: "Awash, Dashen, Abyssinia, Cooperative Bank, etc.",
+  },
+];
 
 export default function SeatPicker({
   scheduleId,
   totalSeats,
-  pricePerSeat,
-  takenSeats,
-}: SeatPickerProps) {
+  occupiedSeats,
+  pricePerSeatEtb,
+}: {
+  scheduleId: number;
+  totalSeats: number;
+  occupiedSeats: number[];
+  pricePerSeatEtb: number;
+}) {
   const router = useRouter();
+  const occupiedSet = new Set(occupiedSeats);
+
   const [selectedSeats, setSelectedSeats] = useState<number[]>([]);
   const [passengerName, setPassengerName] = useState("");
   const [passengerPhone, setPassengerPhone] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentOption["id"]>("TELEBIRR");
+  const [paymentRef, setPaymentRef] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const takenSet = new Set(takenSeats);
+  const totalAmount = selectedSeats.length * pricePerSeatEtb;
 
-  function toggleSeat(seatNumber: number) {
-    if (takenSet.has(seatNumber)) return;
+  function toggleSeat(seat: number) {
+    if (occupiedSet.has(seat)) return;
+    setError(null);
     setSelectedSeats((prev) =>
-      prev.includes(seatNumber)
-        ? prev.filter((s) => s !== seatNumber)
-        : [...prev, seatNumber].sort((a, b) => a - b)
+      prev.includes(seat)
+        ? prev.filter((s) => s !== seat)
+        : [...prev, seat].sort((a, b) => a - b)
     );
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleConfirmAndPay(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    setError(null);
 
     if (selectedSeats.length === 0) {
-      setError("Please select at least one seat.");
+      setError("Select at least one available seat first.");
       return;
     }
 
-    setLoading(true);
+    setSubmitting(true);
     try {
       const res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           scheduleId,
-          seatNumbers: selectedSeats,
           passengerName,
           passengerPhone,
+          paymentMethod,
+          paymentRef,
+          seatNumbers: selectedSeats,
+          pricePerSeatEtb,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Failed to reserve seats.");
-        setLoading(false);
+        setError(data.error || "Payment verification failed.");
+        setSubmitting(false);
         return;
       }
 
       router.push(`/tickets/${data.bookingCode}`);
     } catch {
-      setError("Network error. Please try again.");
-      setLoading(false);
+      setError("Network error while processing payment.");
+      setSubmitting(false);
     }
   }
 
-  // Build rows of 4 seats (2 left + aisle + 2 right)
-  const rows: number[][] = [];
-  for (let i = 1; i <= totalSeats; i += 4) {
-    rows.push([i, i + 1, i + 2, i + 3].filter((n) => n <= totalSeats));
-  }
+  const seats = Array.from({ length: totalSeats }, (_, i) => i + 1);
+  const activePayment = PAYMENT_OPTIONS.find((p) => p.id === paymentMethod);
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-      {/* Left: Visual 2+2 Coach Seat Layout */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">Choose Your Seats</h2>
-          <span className="rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-            Driver Front ↑
-          </span>
-        </div>
-
-        {/* Legend */}
-        <div className="mb-6 flex flex-wrap gap-4 text-xs text-slate-600">
-          <div className="flex items-center gap-1.5">
-            <span className="h-4 w-4 rounded border border-slate-300 bg-white" />
-            Available
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-4 w-4 rounded bg-emerald-600" />
-            Selected
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-4 w-4 rounded bg-slate-300" />
-            Booked
+    <div className="grid gap-8 lg:grid-cols-12">
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-slate-900">
+            Select Available Seat(s)
+          </h2>
+          <div className="flex items-center gap-4 text-xs font-medium text-slate-600">
+            <span className="flex items-center gap-1.5">
+              <span className="h-3.5 w-3.5 rounded border border-slate-300 bg-white" />
+              Available
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3.5 w-3.5 rounded bg-emerald-600" />
+              Selected
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3.5 w-3.5 rounded bg-slate-200" />
+              Booked
+            </span>
           </div>
         </div>
 
-        {/* Seat Grid */}
-        <div className="mx-auto max-w-xs space-y-2.5 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-          {rows.map((row, rIdx) => (
-            <div key={rIdx} className="grid grid-cols-5 items-center gap-2">
-              {row.slice(0, 2).map((seat) => {
-                const isTaken = takenSet.has(seat);
-                const isSelected = selectedSeats.includes(seat);
-                return (
-                  <button
-                    key={seat}
-                    type="button"
-                    disabled={isTaken}
-                    onClick={() => toggleSeat(seat)}
-                    className={`h-10 rounded-lg text-sm font-semibold transition ${
-                      isTaken
-                        ? "cursor-not-allowed bg-slate-300 text-slate-500"
-                        : isSelected
-                        ? "bg-emerald-600 text-white shadow-sm"
-                        : "border border-slate-300 bg-white text-slate-800 hover:border-emerald-600"
-                    }`}
-                  >
-                    {seat}
-                  </button>
-                );
-              })}
+        <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-6">
+          {seats.map((seat) => {
+            const isOccupied = occupiedSet.has(seat);
+            const isSelected = selectedSeats.includes(seat);
 
-              {/* Center Aisle */}
-              <div className="text-center text-xs text-slate-400">│</div>
-
-              {row.slice(2, 4).map((seat) => {
-                const isTaken = takenSet.has(seat);
-                const isSelected = selectedSeats.includes(seat);
-                return (
-                  <button
-                    key={seat}
-                    type="button"
-                    disabled={isTaken}
-                    onClick={() => toggleSeat(seat)}
-                    className={`h-10 rounded-lg text-sm font-semibold transition ${
-                      isTaken
-                        ? "cursor-not-allowed bg-slate-300 text-slate-500"
-                        : isSelected
-                        ? "bg-emerald-600 text-white shadow-sm"
-                        : "border border-slate-300 bg-white text-slate-800 hover:border-emerald-600"
-                    }`}
-                  >
-                    {seat}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+            return (
+              <button
+                key={seat}
+                type="button"
+                disabled={isOccupied}
+                onClick={() => toggleSeat(seat)}
+                className={
+                  isOccupied
+                    ? "cursor-not-allowed rounded-lg bg-slate-200 py-2.5 text-xs font-semibold text-slate-400"
+                    : isSelected
+                      ? "rounded-lg bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-sm"
+                      : "rounded-lg border border-slate-300 bg-white py-2.5 text-xs font-semibold text-slate-800 hover:border-emerald-600"
+                }
+              >
+                #{seat}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Right: Passenger Checkout Form */}
       <form
-        onSubmit={handleSubmit}
-        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+        onSubmit={handleConfirmAndPay}
+        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
       >
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold text-slate-900">Passenger Details</h2>
+        <h2 className="text-base font-bold text-slate-900">
+          Passenger Details & Payment
+        </h2>
 
-          <div className="rounded-lg bg-slate-50 p-4 text-sm">
-            <p className="text-slate-600">
-              Selected Seats:{" "}
-              <span className="font-bold text-slate-900">
-                {selectedSeats.length > 0 ? selectedSeats.join(", ") : "None"}
-              </span>
-            </p>
-            <p className="mt-1 text-slate-600">
-              Total Fare:{" "}
-              <span className="text-lg font-bold text-emerald-700">
-                {(selectedSeats.length * pricePerSeat).toLocaleString()} ETB
-              </span>
-            </p>
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">
+            Passenger Full Name
+          </label>
+          <input
+            type="text"
+            required
+            value={passengerName}
+            onChange={(e) => setPassengerName(e.target.value)}
+            placeholder="e.g. Eleni Zebibu"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">
+            Phone Number
+          </label>
+          <input
+            type="tel"
+            required
+            value={passengerPhone}
+            onChange={(e) => setPassengerPhone(e.target.value)}
+            placeholder="e.g. 0911223344"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+            Choose Payment Method
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {PAYMENT_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setPaymentMethod(option.id)}
+                className={
+                  paymentMethod === option.id
+                    ? "rounded-lg border-2 border-emerald-600 bg-emerald-50 px-3 py-2 text-left text-xs font-bold text-emerald-950"
+                    : "rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:border-slate-300"
+                }
+              >
+                {option.label}
+              </button>
+            ))}
           </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              Full Name
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Abebe Kebede"
-              value={passengerName}
-              onChange={(e) => setPassengerName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              Phone Number
-            </label>
-            <input
-              type="tel"
-              required
-              placeholder="e.g. 0911223344"
-              value={passengerPhone}
-              onChange={(e) => setPassengerPhone(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-            />
-          </div>
-
-          {error && (
-            <p className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
-              {error}
+          {activePayment && (
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              {activePayment.hint}
             </p>
           )}
         </div>
 
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">
+            Payment / Transaction Reference
+          </label>
+          <input
+            type="text"
+            required
+            value={paymentRef}
+            onChange={(e) => setPaymentRef(e.target.value)}
+            placeholder="e.g. TXN-8849201 or FT26349..."
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+        </div>
+
+        <div className="rounded-lg bg-slate-50 p-3.5 text-xs text-slate-700">
+          <div className="flex justify-between">
+            <span>Selected Seats:</span>
+            <span className="font-bold text-slate-900">
+              {selectedSeats.length > 0 ? selectedSeats.join(", ") : "None"}
+            </span>
+          </div>
+          <div className="mt-1.5 flex justify-between border-t border-slate-200 pt-1.5 text-sm">
+            <span className="font-semibold text-slate-900">Total to Pay:</span>
+            <span className="font-bold text-emerald-700">
+              {totalAmount.toLocaleString()} ETB
+            </span>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+
         <button
           type="submit"
-          disabled={loading || selectedSeats.length === 0}
-          className="mt-6 w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={submitting || selectedSeats.length === 0}
+          className="w-full rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {loading ? "Reserving Seats..." : "Confirm & Generate QR Ticket"}
+          {submitting
+            ? "Verifying Payment & Generating Rist..."
+            : `Pay ${totalAmount.toLocaleString()} ETB & Generate Traveling Rist`}
         </button>
       </form>
     </div>
